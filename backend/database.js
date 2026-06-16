@@ -22,7 +22,8 @@ class JSONDatabase {
       borrow_records: [],
       reservations: [],
       notifications: [],
-      counters: { books: 0, readers: 0, borrow_records: 0, reservations: 0, notifications: 0 }
+      inventory_logs: [],
+      counters: { books: 0, readers: 0, borrow_records: 0, reservations: 0, notifications: 0, inventory_logs: 0 }
     };
     this.seeded = false;
     this.load();
@@ -34,6 +35,7 @@ class JSONDatabase {
       try {
         const raw = fs.readFileSync(DB_PATH, 'utf8');
         this.data = JSON.parse(raw);
+        this._ensureTables();
         this.seeded = true;
         return;
       } catch (e) {
@@ -42,6 +44,24 @@ class JSONDatabase {
     }
     this.seedData();
     this.save();
+  }
+
+  _ensureTables() {
+    const defaults = {
+      books: [],
+      readers: [],
+      borrow_records: [],
+      reservations: [],
+      notifications: [],
+      inventory_logs: [],
+      counters: { books: 0, readers: 0, borrow_records: 0, reservations: 0, notifications: 0, inventory_logs: 0 }
+    };
+    Object.keys(defaults).forEach(k => {
+      if (this.data[k] === undefined) this.data[k] = defaults[k];
+    });
+    Object.keys(defaults.counters).forEach(k => {
+      if (this.data.counters[k] === undefined) this.data.counters[k] = 0;
+    });
   }
 
   save() {

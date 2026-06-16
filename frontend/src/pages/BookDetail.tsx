@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, BookOpen, Calendar, Hash, Building2, User as UserIcon, AlertCircle, CheckCircle, QrCode, ListTodo } from 'lucide-react';
+import { ArrowLeft, BookOpen, Calendar, Hash, Building2, User as UserIcon, AlertCircle, CheckCircle, QrCode, ListTodo, History, TrendingUp, TrendingDown, Minus } from 'lucide-react';
 import { api } from '../api';
 import type { Book, Reservation } from '../types';
 
@@ -13,10 +13,23 @@ export default function BookDetail() {
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [modal, setModal] = useState<'borrow' | 'reserve' | null>(null);
+  const [inventoryLogs, setInventoryLogs] = useState<any[]>([]);
+  const [invLoading, setInvLoading] = useState(false);
+
+  const changeTypeMap: any = {
+    borrow: { label: '借出', icon: TrendingDown, color: 'text-primary-600 bg-primary-50' },
+    return: { label: '归还', icon: TrendingUp, color: 'text-emerald-600 bg-emerald-50' },
+    loss: { label: '丢失赔偿', icon: AlertCircle, color: 'text-red-600 bg-red-50' },
+    damage: { label: '损坏赔偿', icon: Minus, color: 'text-amber-600 bg-amber-50' },
+    manual: { label: '人工调整', icon: History, color: 'text-slate-600 bg-slate-50' },
+  };
 
   useEffect(() => {
     if (id) {
-      api.books.get(parseInt(id)).then(b => { setBook(b); setLoading(false); }).catch(() => setLoading(false));
+      const bid = parseInt(id);
+      api.books.get(bid).then(b => { setBook(b); setLoading(false); }).catch(() => setLoading(false));
+      setInvLoading(true);
+      api.inventory.logs(bid, { pageSize: 10 }).then(r => { setInventoryLogs(r.list || []); }).catch(() => {}).finally(() => setInvLoading(false));
     }
   }, [id]);
 
@@ -147,6 +160,48 @@ export default function BookDetail() {
             </div>
           </div>
         )}
+
+        <div className="border-t border-slate-100 p-6">
+          <h3 className="text-sm font-semibold text-slate-700 mb-3 flex items-center gap-2">
+            <History size={16} className="text-primary-500" /> 库存变化明细
+          </h3>
+          {invLoading ? (
+            <div className="py-8 text-center"><div className="w-6 h-6 border-2 border-primary-500 border-t-transparent rounded-full animate-spin mx-auto" /></div>
+          ) : inventoryLogs.length === 0 ? (
+            <div className="py-8 text-center text-slate-400 text-sm">暂无库存变化记录</div>
+          ) : (
+            <div className="space-y-2">
+              {inventoryLogs.map((log: any) => {
+                const cfg = changeTypeMap[log.change_type] || { label: log.change_type, icon: Minus, color: 'text-slate-600 bg-slate-50' };
+                const Icon = cfg.icon;
+                return (
+                  <div key={log.id} className="flex items-center gap-3 bg-slate-50/50 rounded-lg px-4 py-2.5">
+                    <div className={`p-1.5 rounded-md ${cfg.color}`}><Icon size={14} /></div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-sm font-medium text-slate-800">{cfg.label}</span>
+                        {log.available_change !== 0 && (
+                          <span className={`text-xs font-semibold ${log.available_change > 0 ? 'text-emerald-600' : 'text-red-600'}`}>
+                            可借 {log.available_change > 0 ? '+' : ''}{log.available_change}
+                          </span>
+                        )}
+                        {log.total_change !== 0 && (
+                          <span className={`text-xs font-semibold ${log.total_change > 0 ? 'text-emerald-600' : 'text-red-600'}`}>
+                            馆藏 {log.total_change > 0 ? '+' : ''}{log.total_change}
+                          </span>
+                        )}
+                      </div>
+                      {log.note && <div className="text-xs text-slate-500 mt-0.5 truncate">{log.note}</div>}
+                    </div>
+                    <div className="text-xs text-slate-400 whitespace-nowrap">
+                      {log.created_at ? new Date(log.created_at).toLocaleDateString('zh-CN') : ''}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
 
       {modal && (

@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router-dom';
-import { LayoutDashboard, BookOpen, Users, ArrowLeftRight, FileWarning, ChevronRight } from 'lucide-react';
+import { LayoutDashboard, BookOpen, Users, ArrowLeftRight, FileWarning, ScrollText, CalendarClock, ChevronRight } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 const navItems = [
@@ -8,6 +8,8 @@ const navItems = [
   { to: '/admin/readers', label: '读者管理', icon: Users },
   { to: '/admin/borrow', label: '借还登记', icon: ArrowLeftRight },
   { to: '/admin/compensation', label: '赔偿处理', icon: FileWarning },
+  { to: '/admin/compensation-ledger', label: '赔偿台账', icon: ScrollText },
+  { to: '/admin/reservations', label: '预约管理', icon: CalendarClock },
 ];
 
 export default function AdminLayout({ children }: { children: ReactNode }) {

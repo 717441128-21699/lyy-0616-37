@@ -8,6 +8,8 @@ import AdminBooks from './pages/admin/Books';
 import AdminReaders from './pages/admin/Readers';
 import AdminBorrow from './pages/admin/Borrow';
 import AdminCompensation from './pages/admin/Compensation';
+import CompensationLedger from './pages/admin/CompensationLedger';
+import AdminReservations from './pages/admin/Reservations';
 
 export default function App() {
   const [view, setView] = useState<'reader' | 'admin'>('reader');
@@ -64,6 +66,8 @@ export default function App() {
         <Route path="/admin/readers" element={<AdminReaders />} />
         <Route path="/admin/borrow" element={<AdminBorrow />} />
         <Route path="/admin/compensation" element={<AdminCompensation />} />
+        <Route path="/admin/compensation-ledger" element={<CompensationLedger />} />
+        <Route path="/admin/reservations" element={<AdminReservations />} />
       </Routes>
     </div>
   );

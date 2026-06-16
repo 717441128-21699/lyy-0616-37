@@ -42,12 +42,35 @@ export const api = {
       const q = new URLSearchParams(params as any).toString();
       return request<any>(`/borrow-records?${q}`);
     },
+    activeRecords: (search?: string) => {
+      const q = search ? `?search=${encodeURIComponent(search)}` : '';
+      return request<{ list: any[] }>(`/borrow-records/active${q}`);
+    },
     compensation: (recordId: number, data: any) =>
       request<any>(`/compensation/${recordId}`, { method: 'POST', body: JSON.stringify(data) }),
   },
   reserve: {
     create: (data: { card_number: string; isbn: string }) =>
       request<any>('/reserve', { method: 'POST', body: JSON.stringify(data) }),
+    list: (params?: { status?: string; search?: string; page?: number; pageSize?: number }) => {
+      const q = params ? `?${new URLSearchParams(params as any).toString()}` : '';
+      return request<any>(`/reservations${q}`);
+    },
+    listByBook: (bookId: number) => request<any>(`/reservations/book/${bookId}`),
+    fulfill: (id: number) => request<any>(`/reservations/${id}/fulfill`, { method: 'POST' }),
+    cancel: (id: number) => request<any>(`/reservations/${id}/cancel`, { method: 'POST' }),
+  },
+  inventory: {
+    logs: (bookId: number, params?: { page?: number; pageSize?: number }) => {
+      const q = params ? `?${new URLSearchParams(params as any).toString()}` : '';
+      return request<any>(`/inventory-logs/${bookId}${q}`);
+    },
+  },
+  compensations: {
+    list: (params: { type?: string; paid?: string; search?: string; page?: number; pageSize?: number }) => {
+      const q = new URLSearchParams(params as any).toString();
+      return request<any>(`/compensations?${q}`);
+    },
   },
   notifications: {
     list: (readerId: number) => request<any[]>(`/notifications/${readerId}`),

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Plus, Search, Pencil, Trash2, BookOpen, Loader2, Upload, X, Sparkles } from 'lucide-react';
+import { Plus, Search, Pencil, Trash2, BookOpen, Loader2, Upload, X, Sparkles, History, TrendingUp, TrendingDown, Minus } from 'lucide-react';
 import { api } from '../../api';
 import type { Book } from '../../types';
 import AdminLayout from './AdminLayout';
@@ -20,6 +20,9 @@ export default function AdminBooks() {
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const pageSize = 10;
+  const [inventoryModal, setInventoryModal] = useState<Book | null>(null);
+  const [inventoryLogs, setInventoryLogs] = useState<any[]>([]);
+  const [invLoading, setInvLoading] = useState(false);
 
   const showMsg = (t: any, text: string) => { setMsg({ type: t, text }); setTimeout(() => setMsg(null), 3000); };
 
@@ -67,6 +70,24 @@ export default function AdminBooks() {
     if (!confirm(`确定删除《${b.title}》？\n有未归还记录时无法删除。`)) return;
     try { await api.books.delete(b.id); showMsg('success', '删除成功'); load(); }
     catch (e: any) { showMsg('error', e.message); }
+  };
+
+  const openInventoryLog = async (b: Book) => {
+    setInventoryModal(b);
+    setInvLoading(true);
+    try {
+      const r = await api.inventory.logs(b.id, { pageSize: 20 });
+      setInventoryLogs(r.list || []);
+    } catch (e) { console.error(e); }
+    setInvLoading(false);
+  };
+
+  const changeTypeMap: any = {
+    borrow: { label: '借出', icon: TrendingDown, color: 'text-primary-600 bg-primary-50' },
+    return: { label: '归还', icon: TrendingUp, color: 'text-emerald-600 bg-emerald-50' },
+    loss: { label: '丢失赔偿', icon: X, color: 'text-red-600 bg-red-50' },
+    damage: { label: '损坏赔偿', icon: Minus, color: 'text-amber-600 bg-amber-50' },
+    manual: { label: '人工调整', icon: History, color: 'text-slate-600 bg-slate-50' },
   };
 
   const totalPages = Math.ceil(total / pageSize);
@@ -137,6 +158,7 @@ export default function AdminBooks() {
                   <td className="px-4 py-3 text-center text-primary-600 font-medium">{b.borrow_count}</td>
                   <td className="px-4 py-3">
                     <div className="flex items-center justify-end gap-1">
+                      <button onClick={() => openInventoryLog(b)} className="p-1.5 rounded-md hover:bg-slate-100 text-slate-500 hover:text-primary-600" title="库存明细"><History size={15} /></button>
                       <button onClick={() => openEdit(b)} className="p-1.5 rounded-md hover:bg-slate-100 text-slate-500 hover:text-primary-600" title="编辑"><Pencil size={15} /></button>
                       <button onClick={() => handleDelete(b)} className="p-1.5 rounded-md hover:bg-red-50 text-slate-500 hover:text-red-600" title="删除"><Trash2 size={15} /></button>
                     </div>
@@ -219,6 +241,80 @@ export default function AdminBooks() {
                 {submitting && <Loader2 size={15} className="animate-spin" />}
                 {editing ? '保存修改' : '确认录入'}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {inventoryModal && (
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center z-50 p-4" onClick={() => setInventoryModal(null)}>
+          <div className="bg-white rounded-2xl w-full max-w-2xl shadow-2xl max-h-[85vh] overflow-hidden flex flex-col" onClick={e => e.stopPropagation()}>
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-primary-100 flex items-center justify-center"><History className="text-primary-600" size={20} /></div>
+                <div>
+                  <h2 className="text-lg font-bold text-slate-800">库存变化明细</h2>
+                  <p className="text-xs text-slate-500">{inventoryModal.title}</p>
+                </div>
+              </div>
+              <button onClick={() => setInventoryModal(null)} className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400"><X size={18} /></button>
+            </div>
+            <div className="px-6 py-3 bg-slate-50 border-b border-slate-100 grid grid-cols-3 gap-4">
+              <div>
+                <div className="text-xs text-slate-500">馆藏总量</div>
+                <div className="text-lg font-bold text-slate-800">{inventoryModal.total_quantity}</div>
+              </div>
+              <div>
+                <div className="text-xs text-slate-500">可借数量</div>
+                <div className="text-lg font-bold text-emerald-600">{(inventoryModal as any).available_count ?? '-'}</div>
+              </div>
+              <div>
+                <div className="text-xs text-slate-500">借阅次数</div>
+                <div className="text-lg font-bold text-primary-600">{inventoryModal.borrow_count}</div>
+              </div>
+            </div>
+            <div className="flex-1 overflow-y-auto">
+              {invLoading ? (
+                <div className="py-16 text-center"><Loader2 size={32} className="mx-auto animate-spin text-slate-300" /></div>
+              ) : inventoryLogs.length === 0 ? (
+                <div className="py-16 text-center text-slate-400">
+                  <History size={40} className="mx-auto mb-2 text-slate-300" />
+                  <p className="text-sm">暂无库存变化记录</p>
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {inventoryLogs.map((log: any) => {
+                    const cfg = changeTypeMap[log.change_type] || { label: log.change_type, icon: Minus, color: 'text-slate-600 bg-slate-50' };
+                    const Icon = cfg.icon;
+                    return (
+                      <div key={log.id} className="px-6 py-3 flex items-center gap-3 hover:bg-slate-50 transition">
+                        <div className={`p-2 rounded-lg ${cfg.color}`}><Icon size={16} /></div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-medium text-sm text-slate-800">{cfg.label}</span>
+                            {log.available_change !== 0 && (
+                              <span className={`text-xs font-semibold ${log.available_change > 0 ? 'text-emerald-600' : 'text-red-600'}`}>
+                                可借 {log.available_change > 0 ? '+' : ''}{log.available_change}
+                              </span>
+                            )}
+                            {log.total_change !== 0 && (
+                              <span className={`text-xs font-semibold ${log.total_change > 0 ? 'text-emerald-600' : 'text-red-600'}`}>
+                                馆藏 {log.total_change > 0 ? '+' : ''}{log.total_change}
+                              </span>
+                            )}
+                          </div>
+                          {log.note && <div className="text-xs text-slate-500 mt-0.5 truncate">{log.note}</div>}
+                        </div>
+                        <div className="text-right flex-shrink-0">
+                          <div className="text-xs text-slate-400">
+                            {log.created_at ? new Date(log.created_at).toLocaleString('zh-CN') : ''}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         </div>
