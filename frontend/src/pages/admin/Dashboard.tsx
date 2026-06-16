@@ -66,7 +66,7 @@ export default function AdminDashboard() {
         <StatCard label="逾期未还" value={stats.overdue} icon={AlertTriangle} color="bg-red-500" sub={`逾期率 ${stats.overdue_rate}%`} />
         <StatCard label="今日借出" value={stats.today_borrow} icon={Clock} color="bg-amber-500" />
         <StatCard label="等待预约" value={stats.total_reservations} icon={Bell} color="bg-violet-500" />
-        <StatCard label="注册读者" value={4} icon={Users} color="bg-rose-500" />
+        <StatCard label="注册读者" value={stats.total_readers ?? 0} icon={Users} color="bg-rose-500" />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">

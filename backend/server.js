@@ -27,12 +27,12 @@ const diffDays = (d1, d2) => {
 };
 
 const getAvailableCount = (bookId) => {
-  const book = db.prepare('SELECT total_quantity FROM books WHERE id = ?').get(bookId);
+  const { books, borrow_records } = db.data;
+  const book = (books || []).find(b => b.id === bookId);
   if (!book) return 0;
-  const borrowed = db.prepare(
-    "SELECT COUNT(*) as cnt FROM borrow_records WHERE book_id = ? AND status IN ('borrowed', 'overdue', 'due_soon')"
-  ).get(bookId).cnt;
-  return book.total_quantity - borrowed;
+  const activeStatuses = ['borrowed', 'overdue', 'due_soon'];
+  const borrowed = (borrow_records || []).filter(r => r.book_id === bookId && activeStatuses.includes(r.status)).length;
+  return Math.max(0, (book.total_quantity || 0) - borrowed);
 };
 
 const addNotification = (readerId, type, title, content) => {
@@ -42,47 +42,58 @@ const addNotification = (readerId, type, title, content) => {
 
 app.get('/api/books', (req, res) => {
   const { search, category, page = 1, pageSize = 12 } = req.query;
-  let where = [];
-  let params = [];
+  const { books } = db.data;
+  let result = [...(books || [])];
+
   if (search) {
-    where.push('(title LIKE ? OR author LIKE ? OR isbn LIKE ?)');
-    const s = `%${search}%`;
-    params.push(s, s, s);
+    const s = String(search).toLowerCase();
+    result = result.filter(b =>
+      (b.title || '').toLowerCase().includes(s) ||
+      (b.author || '').toLowerCase().includes(s) ||
+      (b.isbn || '').toLowerCase().includes(s)
+    );
   }
   if (category && category !== '全部') {
-    where.push('category = ?');
-    params.push(category);
+    result = result.filter(b => b.category === category);
   }
-  const whereSql = where.length ? 'WHERE ' + where.join(' AND ') : '';
-  const total = db.prepare(`SELECT COUNT(*) as cnt FROM books ${whereSql}`).get(...params).cnt;
-  const offset = (page - 1) * pageSize;
-  const books = db.prepare(
-    `SELECT * FROM books ${whereSql} ORDER BY borrow_count DESC LIMIT ? OFFSET ?`
-  ).all(...params, parseInt(pageSize), offset);
-  const booksWithStatus = books.map(b => ({
+
+  result.sort((a, b) => (b.borrow_count || 0) - (a.borrow_count || 0));
+
+  const total = result.length;
+  const p = parseInt(page);
+  const ps = parseInt(pageSize);
+  const start = (p - 1) * ps;
+  result = result.slice(start, start + ps);
+
+  const booksWithStatus = result.map(b => ({
     ...b,
     available_count: getAvailableCount(b.id),
     is_available: getAvailableCount(b.id) > 0
   }));
-  res.json({ books: booksWithStatus, total, page: parseInt(page), pageSize: parseInt(pageSize) });
+  res.json({ books: booksWithStatus, total, page: p, pageSize: ps });
 });
 
 app.get('/api/books/categories', (req, res) => {
-  const cats = db.prepare('SELECT DISTINCT category FROM books WHERE category IS NOT NULL ORDER BY category').all().map(r => r.category);
+  const { books } = db.data;
+  const cats = Array.from(new Set((books || []).map(b => b.category).filter(Boolean))).sort();
   res.json(cats);
 });
 
 app.get('/api/books/:id', (req, res) => {
-  const book = db.prepare('SELECT * FROM books WHERE id = ?').get(req.params.id);
+  const { books, reservations, readers } = db.data;
+  const book = (books || []).find(b => b.id === parseInt(req.params.id));
   if (!book) return res.status(404).json({ error: '图书不存在' });
   book.available_count = getAvailableCount(book.id);
   book.is_available = book.available_count > 0;
-  const reservations = db.prepare(`
-    SELECT r.*, rd.name as reader_name, rd.card_number
-    FROM reservations r JOIN readers rd ON r.reader_id = rd.id
-    WHERE r.book_id = ? AND r.status = 'waiting' ORDER BY r.reservation_date
-  `).all(book.id);
-  book.reservations = reservations;
+
+  book.reservations = (reservations || [])
+    .filter(r => r.book_id === book.id && r.status === 'waiting')
+    .map(r => {
+      const rd = (readers || []).find(x => x.id === r.reader_id) || {};
+      return { ...r, reader_name: rd.name, card_number: rd.card_number };
+    })
+    .sort((a, b) => (a.reservation_date || '').localeCompare(b.reservation_date || ''));
+
   res.json(book);
 });
 
@@ -186,18 +197,26 @@ app.get('/api/readers', (req, res) => {
 });
 
 app.get('/api/readers/:id', (req, res) => {
-  const reader = db.prepare('SELECT * FROM readers WHERE id = ?').get(req.params.id);
+  const { readers, borrow_records, books, reservations } = db.data;
+  const reader = (readers || []).find(r => r.id === parseInt(req.params.id));
   if (!reader) return res.status(404).json({ error: '读者不存在' });
-  reader.borrows = db.prepare(`
-    SELECT br.*, b.title, b.isbn, b.cover_url
-    FROM borrow_records br JOIN books b ON br.book_id = b.id
-    WHERE br.reader_id = ? ORDER BY br.borrow_date DESC
-  `).all(reader.id);
-  reader.reservations = db.prepare(`
-    SELECT r.*, b.title, b.isbn, b.cover_url
-    FROM reservations r JOIN books b ON r.book_id = b.id
-    WHERE r.reader_id = ? ORDER BY r.reservation_date DESC
-  `).all(reader.id);
+
+  reader.borrows = (borrow_records || [])
+    .filter(br => br.reader_id === reader.id)
+    .map(br => {
+      const b = (books || []).find(x => x.id === br.book_id) || {};
+      return { ...br, title: b.title, isbn: b.isbn, cover_url: b.cover_url };
+    })
+    .sort((a, b) => (b.borrow_date || '').localeCompare(a.borrow_date || ''));
+
+  reader.reservations = (reservations || [])
+    .filter(r => r.reader_id === reader.id)
+    .map(r => {
+      const b = (books || []).find(x => x.id === r.book_id) || {};
+      return { ...r, title: b.title, isbn: b.isbn, cover_url: b.cover_url };
+    })
+    .sort((a, b) => (b.reservation_date || '').localeCompare(a.reservation_date || ''));
+
   res.json(reader);
 });
 
@@ -246,43 +265,58 @@ app.post('/api/borrow', (req, res) => {
   });
   tx();
 
+  const updatedBook = db.prepare('SELECT * FROM books WHERE id = ?').get(book.id);
+  updatedBook.available_count = getAvailableCount(book.id);
+  updatedBook.is_available = updatedBook.available_count > 0;
+
   addNotification(reader.id, 'borrow', '借阅成功', `您已成功借阅《${book.title}》，应还日期：${due_date}`);
-  res.json({ ok: true, book, reader, borrow_date, due_date });
+  res.json({ ok: true, book: updatedBook, reader, borrow_date, due_date });
 });
 
 app.post('/api/return/:recordId', (req, res) => {
   const { damage_note, loss_note, compensation_amount } = req.body;
-  const record = db.prepare('SELECT br.*, b.title, b.isbn, rd.name, rd.id as reader_id FROM borrow_records br JOIN books b ON br.book_id = b.id JOIN readers rd ON br.reader_id = rd.id WHERE br.id = ?').get(req.params.recordId);
-  if (!record) return res.status(404).json({ error: '借阅记录不存在' });
-  if (record.status === 'returned') return res.status(400).json({ error: '该书已归还' });
+  const { borrow_records, books, readers, reservations } = db.data;
+
+  const br = (borrow_records || []).find(x => x.id === parseInt(req.params.recordId));
+  if (!br) return res.status(404).json({ error: '借阅记录不存在' });
+  if (br.status === 'returned') return res.status(400).json({ error: '该书已归还' });
+
+  const book = (books || []).find(x => x.id === br.book_id) || {};
+  const reader = (readers || []).find(x => x.id === br.reader_id) || {};
 
   const return_date = todayStr();
   let overdue_days = 0;
   let fine_amount = 0;
-  if (diffDays(record.due_date, return_date) > 0) {
-    overdue_days = diffDays(record.due_date, return_date);
+  if (diffDays(br.due_date, return_date) > 0) {
+    overdue_days = diffDays(br.due_date, return_date);
     fine_amount = overdue_days * FINE_PER_DAY;
   }
 
   db.prepare(`UPDATE borrow_records SET return_date=?, status='returned', overdue_days=?, fine_amount=?, damage_note=?, loss_note=?, compensation_amount=? WHERE id=?`)
-    .run(return_date, overdue_days, fine_amount, damage_note || '', loss_note || '', compensation_amount || 0, record.id);
+    .run(return_date, overdue_days, fine_amount, damage_note || '', loss_note || '', compensation_amount || 0, br.id);
 
-  addNotification(record.reader_id, 'return', '归还成功', `您已归还《${record.title}》${overdue_days > 0 ? `，逾期${overdue_days}天，罚款￥${fine_amount.toFixed(2)}` : ''}`);
+  addNotification(br.reader_id, 'return', '归还成功', `您已归还《${book.title}》${overdue_days > 0 ? `，逾期${overdue_days}天，罚款￥${fine_amount.toFixed(2)}` : ''}`);
 
-  const nextRes = db.prepare(`
-    SELECT r.id, r.reader_id, rd.name, rd.email
-    FROM reservations r JOIN readers rd ON r.reader_id = rd.id
-    WHERE r.book_id = ? AND r.status = 'waiting'
-    ORDER BY r.reservation_date LIMIT 1
-  `).get(record.book_id);
+  const waitingRes = (reservations || [])
+    .filter(r => r.book_id === br.book_id && r.status === 'waiting')
+    .sort((a, b) => (a.reservation_date || '').localeCompare(b.reservation_date || ''));
 
-  if (nextRes) {
-    db.prepare("UPDATE reservations SET status = 'notified', notified = 1 WHERE id = ?").run(nextRes.id);
-    const bookTitle = db.prepare('SELECT title FROM books WHERE id = ?').get(record.book_id).title;
-    addNotification(nextRes.reader_id, 'reservation', '预约图书可借', `您预约的《${bookTitle}》已归还，请到馆办理借阅手续（保留3天）`);
+  if (waitingRes.length > 0) {
+    const next = waitingRes[0];
+    db.prepare("UPDATE reservations SET status = 'notified', notified = 1 WHERE id = ?").run(next.id);
+    addNotification(next.reader_id, 'reservation', '预约图书可借', `您预约的《${book.title}》已归还，请到馆办理借阅手续（保留3天）`);
   }
 
-  res.json({ ok: true, overdue_days, fine_amount, return_date });
+  const updated = db.prepare('SELECT * FROM borrow_records WHERE id = ?').get(br.id);
+  res.json({
+    ok: true,
+    overdue_days,
+    fine_amount,
+    return_date,
+    book,
+    reader,
+    record: { ...updated, title: book.title, isbn: book.isbn, name: reader.name, card_number: reader.card_number }
+  });
 });
 
 app.post('/api/reserve', (req, res) => {
@@ -327,6 +361,7 @@ app.get('/api/stats/overview', (req, res) => {
   const { books, readers, borrow_records, reservations } = db.data;
   const total_books = (books || []).reduce((s, b) => s + (b.total_quantity || 0), 0);
   const total_titles = (books || []).length;
+  const total_readers = (readers || []).length;
   const active = ['borrowed', 'overdue', 'due_soon'];
   const current_borrowed = (borrow_records || []).filter(r => active.includes(r.status)).length;
   const overdue = (borrow_records || []).filter(r => r.status === 'overdue').length;
@@ -337,6 +372,7 @@ app.get('/api/stats/overview', (req, res) => {
   res.json({
     total_books,
     total_titles,
+    total_readers,
     current_borrowed,
     overdue,
     today_borrow,
@@ -396,35 +432,64 @@ app.get('/api/stats/overdue-list', (req, res) => {
 
 app.get('/api/borrow-records', (req, res) => {
   const { status, page = 1, pageSize = 20 } = req.query;
-  let sql = `SELECT br.*, b.title, b.isbn, rd.name, rd.card_number FROM borrow_records br JOIN books b ON br.book_id = b.id JOIN readers rd ON br.reader_id = rd.id`;
-  let params = [];
+  const { borrow_records, books, readers } = db.data;
+
+  let list = (borrow_records || []).map(br => {
+    const b = (books || []).find(x => x.id === br.book_id) || {};
+    const rd = (readers || []).find(x => x.id === br.reader_id) || {};
+    return {
+      ...br,
+      title: b.title,
+      isbn: b.isbn,
+      cover_url: b.cover_url,
+      name: rd.name,
+      card_number: rd.card_number,
+      phone: rd.phone,
+    };
+  });
+
   if (status && status !== 'all') {
-    sql += ' WHERE br.status = ?';
-    params.push(status);
+    list = list.filter(r => r.status === status);
   }
-  sql += ' ORDER BY br.id DESC LIMIT ? OFFSET ?';
-  const totalSql = status && status !== 'all'
-    ? "SELECT COUNT(*) as c FROM borrow_records WHERE status = ?"
-    : "SELECT COUNT(*) as c FROM borrow_records";
-  const total = db.prepare(totalSql).get(...(status && status !== 'all' ? [status] : [])).c;
-  const list = db.prepare(sql).all(...params, parseInt(pageSize), (page - 1) * pageSize);
-  res.json({ list, total, page: parseInt(page), pageSize: parseInt(pageSize) });
+
+  list.sort((a, b) => b.id - a.id);
+
+  const total = list.length;
+  const p = parseInt(page);
+  const ps = parseInt(pageSize);
+  const start = (p - 1) * ps;
+  list = list.slice(start, start + ps);
+
+  res.json({ list, total, page: p, pageSize: ps });
 });
 
 app.post('/api/compensation/:recordId', (req, res) => {
-  const { compensation_amount, note, type } = req.body;
-  const record = db.prepare('SELECT * FROM borrow_records WHERE id = ?').get(req.params.recordId);
+  const { compensation_amount, note, type, paid } = req.body;
+  const recordId = parseInt(req.params.recordId);
+  const { borrow_records, books, readers } = db.data;
+  const record = (borrow_records || []).find(x => x.id === recordId);
   if (!record) return res.status(404).json({ error: '记录不存在' });
 
+  const today = todayStr();
+  const paidFlag = paid !== undefined ? (paid ? 1 : 0) : 1;
+
   if (type === 'damage') {
-    db.prepare('UPDATE borrow_records SET damage_note=?, compensation_amount=?, compensation_paid=1 WHERE id=?')
-      .run(note || '', compensation_amount || 0, record.id);
+    db.prepare('UPDATE borrow_records SET damage_note=?, compensation_amount=?, compensation_paid=? WHERE id=?')
+      .run(note || '', compensation_amount || 0, paidFlag, recordId);
   } else if (type === 'loss') {
-    db.prepare('UPDATE borrow_records SET loss_note=?, compensation_amount=?, compensation_paid=1, status=? WHERE id=?')
-      .run(note || '', compensation_amount || 0, 'returned', record.id);
+    db.prepare('UPDATE borrow_records SET loss_note=?, compensation_amount=?, compensation_paid=?, status=?, return_date=? WHERE id=?')
+      .run(note || '', compensation_amount || 0, paidFlag, 'returned', today, recordId);
     db.prepare('UPDATE books SET total_quantity = total_quantity - 1 WHERE id = ?').run(record.book_id);
   }
-  res.json({ ok: true });
+
+  const updated = db.prepare('SELECT * FROM borrow_records WHERE id = ?').get(recordId);
+  const book = (books || []).find(x => x.id === updated.book_id) || {};
+  const reader = (readers || []).find(x => x.id === updated.reader_id) || {};
+
+  res.json({
+    ok: true,
+    record: { ...updated, title: book.title, isbn: book.isbn, cover_url: book.cover_url, total_quantity: book.total_quantity, name: reader.name, card_number: reader.card_number }
+  });
 });
 
 const updateBorrowStatuses = () => {

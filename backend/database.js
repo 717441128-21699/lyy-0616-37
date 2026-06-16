@@ -63,6 +63,13 @@ class JSONDatabase {
     return new Statement(this, sql);
   }
 
+  transaction(fn) {
+    const db = this;
+    return function (...args) {
+      return fn.apply(db, args);
+    };
+  }
+
   exec(sql) {}
 
   seedData() {
@@ -190,7 +197,23 @@ class Statement {
       const m = sql.match(/UPDATE\s+(\w+)\s+SET/i);
       this.table = m ? m[1] : '';
       const setM = sql.match(/SET\s+(.+?)\s+WHERE/i);
-      this.setClauses = setM ? setM[1].split(',').map(s => s.trim().split('=')[0].trim()) : [];
+      const setStr = setM ? setM[1] : (() => {
+        const mm = sql.match(/SET\s+(.+)$/i);
+        return mm ? mm[1] : '';
+      })();
+      this.setClauses = [];
+      this.setParamCount = 0;
+      if (setStr) {
+        setStr.split(',').forEach(part => {
+          const idx = part.indexOf('=');
+          if (idx === -1) return;
+          const col = part.slice(0, idx).trim();
+          const expr = part.slice(idx + 1).trim();
+          const placeholders = (expr.match(/\?/g) || []).length;
+          this.setParamCount += placeholders;
+          this.setClauses.push({ col, expr, placeholders });
+        });
+      }
       const whereM = sql.match(/WHERE\s+(.+)$/i);
       this.whereRaw = whereM ? whereM[1].trim() : '';
       return;
@@ -203,6 +226,81 @@ class Statement {
       const whereM = sql.match(/WHERE\s+(.+)$/i);
       this.whereRaw = whereM ? whereM[1].trim() : '';
       return;
+    }
+  }
+
+  _evalExpr(row, raw) {
+    const tokenize = (e) => {
+      const tokens = [];
+      let cur = '';
+      let inStr = false;
+      let strCh = '';
+      for (let k = 0; k < e.length; k++) {
+        const ch = e[k];
+        if (inStr) {
+          if (ch === strCh) inStr = false;
+          else cur += ch;
+        } else if (ch === "'" || ch === '"') {
+          inStr = true; strCh = ch;
+        } else if (/\s/.test(ch)) {
+          if (cur) { tokens.push(cur); cur = ''; }
+        } else if (ch === '(' || ch === ')' || ch === '+' || ch === '-' || ch === '*' || ch === '/' || ch === '=') {
+          if (cur) { tokens.push(cur); cur = ''; }
+          tokens.push(ch);
+        } else {
+          cur += ch;
+        }
+      }
+      if (cur) tokens.push(cur);
+      return tokens;
+    };
+
+    const applyOp = (stack, ops) => {
+      if (ops.length === 0) return;
+      const op = ops.pop();
+      const b = stack.pop();
+      const a = stack.pop();
+      const na = parseFloat(a), nb = parseFloat(b);
+      switch (op) {
+        case '+': stack.push((isNaN(na) ? 0 : na) + (isNaN(nb) ? 0 : nb)); return;
+        case '-': stack.push((isNaN(na) ? 0 : na) - (isNaN(nb) ? 0 : nb)); return;
+        case '*': stack.push((isNaN(na) ? 0 : na) * (isNaN(nb) ? 0 : nb)); return;
+        case '/': stack.push(nb === 0 ? 0 : (isNaN(na) ? 0 : na) / (isNaN(nb) ? 1 : nb)); return;
+        case '=': stack.push(a == b); return;
+      }
+    };
+
+    try {
+      const tokens = tokenize(raw.trim());
+      const stack = [];
+      const ops = [];
+      const precedence = { '+': 1, '-': 1, '*': 2, '/': 2, '=': 0 };
+      for (let t = 0; t < tokens.length; t++) {
+        const token = tokens[t];
+        if (['+', '-', '*', '/', '='].includes(token)) {
+          while (ops.length && precedence[ops[ops.length - 1]] >= precedence[token]) applyOp(stack, ops);
+          ops.push(token);
+        } else if (token === '(') {
+          ops.push('(');
+        } else if (token === ')') {
+          while (ops.length && ops[ops.length - 1] !== '(') applyOp(stack, ops);
+          ops.pop();
+        } else if (token.toUpperCase() === 'NULL') {
+          stack.push(null);
+        } else if (token.startsWith("'")) {
+          stack.push(token.slice(1, -1).replace(/''/g, "'"));
+        } else if (/^-?\d+(\.\d+)?$/.test(token)) {
+          stack.push(parseFloat(token));
+        } else if (row[token] !== undefined) {
+          stack.push(row[token]);
+        } else {
+          stack.push(token);
+        }
+      }
+      while (ops.length) applyOp(stack, ops);
+      return stack.pop();
+    } catch (e) {
+      return null;
     }
   }
 
@@ -414,8 +512,26 @@ class Statement {
         const rows = db[this.table] || [];
         let changes = 0;
         for (let i = 0; i < rows.length; i++) {
-          if (this._evalWhere(rows[i], this.whereRaw, args.slice(this.setClauses.length))) {
-            this.setClauses.forEach((c, k) => { rows[i][c] = args[k]; });
+          if (this._evalWhere(rows[i], this.whereRaw, args.slice(this.setParamCount))) {
+            let argIdx = 0;
+            this.setClauses.forEach(({ col, expr, placeholders }) => {
+              const localArgs = args.slice(argIdx, argIdx + placeholders);
+              argIdx += placeholders;
+              let value;
+              if (expr === '?') {
+                value = localArgs[0];
+              } else {
+                let filled = expr;
+                let li = 0;
+                filled = filled.replace(/\?/g, () => {
+                  const v = localArgs[li++];
+                  if (typeof v === 'string') return `'${v.replace(/'/g, "''")}'`;
+                  return v === null || v === undefined ? 'NULL' : String(v);
+                });
+                value = this._evalExpr(rows[i], filled);
+              }
+              rows[i][col] = value;
+            });
             changes++;
           }
         }

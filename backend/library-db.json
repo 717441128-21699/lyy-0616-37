@@ -9,10 +9,13 @@
       "published_date": "1996-12",
       "description": "中国古典四大名著之首，以贾宝玉、林黛玉、薛宝钗的爱情婚姻悲剧为主线，展现封建社会全景图。",
       "cover_url": "https://covers.openlibrary.org/b/isbn/9787020002207-L.jpg",
-      "total_quantity": 5,
-      "borrow_count": 42,
+      "total_quantity": 4,
+      "borrow_count": 43,
       "id": 1,
-      "created_at": "2026-06-17 06:05:05"
+      "created_at": "2026-06-17 06:05:05",
+      "available_count": 2,
+      "is_available": true,
+      "reservations": []
     },
     {
       "isbn": "9787020008735",
@@ -145,6 +148,14 @@
       "email": "zhaoliu@example.com",
       "id": 4,
       "created_at": "2026-06-17 06:05:05"
+    },
+    {
+      "id": 5,
+      "created_at": "2026-06-17 06:29:57",
+      "card_number": "R20240005",
+      "name": "??",
+      "phone": "13900139005",
+      "email": "wangwu@test.com"
     }
   ],
   "borrow_records": [
@@ -222,15 +233,57 @@
       "loss_note": "",
       "compensation_amount": 0,
       "compensation_paid": 0
+    },
+    {
+      "id": 6,
+      "created_at": "2026-06-17 06:26:13",
+      "book_id": 1,
+      "reader_id": 1,
+      "borrow_date": "2026-06-16",
+      "due_date": "2026-06-30",
+      "status": "borrowed",
+      "damage_note": "?????,????,?????",
+      "compensation_amount": 25.5,
+      "compensation_paid": 1
+    },
+    {
+      "id": 7,
+      "created_at": "2026-06-17 06:28:18",
+      "book_id": 1,
+      "reader_id": 2,
+      "borrow_date": "2026-06-16",
+      "due_date": "2026-06-30",
+      "status": "returned",
+      "loss_note": "??????????,???130%??",
+      "compensation_amount": 0,
+      "compensation_paid": 1,
+      "return_date": "2026-06-16"
     }
   ],
   "reservations": [],
-  "notifications": [],
+  "notifications": [
+    {
+      "id": 1,
+      "created_at": "2026-06-17 06:26:13",
+      "reader_id": 1,
+      "type": "borrow",
+      "title": "借阅成功",
+      "content": "您已成功借阅《红楼梦》，应还日期：2026-06-30"
+    },
+    {
+      "id": 2,
+      "created_at": "2026-06-17 06:28:18",
+      "reader_id": 2,
+      "type": "borrow",
+      "title": "借阅成功",
+      "content": "您已成功借阅《红楼梦》，应还日期：2026-06-30"
+    }
+  ],
   "counters": {
     "books": 8,
-    "readers": 4,
-    "borrow_records": 5,
+    "readers": 5,
+    "borrow_records": 7,
     "reservations": 0,
-    "notifications": 0
+    "notifications": 2
   }
 }

@@ -76,6 +76,7 @@ export interface Notification {
 export interface OverviewStats {
   total_books: number;
   total_titles: number;
+  total_readers: number;
   current_borrowed: number;
   overdue: number;
   today_borrow: number;

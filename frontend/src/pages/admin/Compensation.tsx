@@ -11,7 +11,7 @@ export default function AdminCompensation() {
   const [modal, setModal] = useState<{ record: any; type: 'damage' | 'loss' } | null>(null);
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
-  const [msg, setMsg] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -23,7 +23,10 @@ export default function AdminCompensation() {
 
   useEffect(() => { load(); }, []);
 
-  const showMsg = (t: string) => { setMsg(t); setTimeout(() => setMsg(null), 3000); };
+  const showMsg = (type: 'success' | 'error', text: string) => {
+    setMsg({ type, text });
+    setTimeout(() => setMsg(null), 4000);
+  };
 
   const openModal = (record: any, type: 'damage' | 'loss') => {
     setModal({ record, type });
@@ -35,16 +38,18 @@ export default function AdminCompensation() {
     if (!modal) return;
     setProcessing(modal.record.id);
     try {
-      await api.borrow.compensation(modal.record.id, {
+      const result = await api.borrow.compensation(modal.record.id, {
         compensation_amount: parseFloat(amount) || 0,
         note,
         type: modal.type,
       });
-      showMsg(`${modal.type === 'damage' ? '损坏' : '丢失'}赔偿登记成功！`);
+      const typeLabel = modal.type === 'damage' ? '损坏' : '丢失';
+      const extra = result.record?.compensation_amount ? `，赔偿金额 ￥${parseFloat(result.record.compensation_amount).toFixed(2)}` : '';
+      showMsg('success', `${typeLabel}赔偿登记成功${extra}！`);
       setModal(null);
       load();
     } catch (e: any) {
-      alert(e.message);
+      showMsg('error', e.message || '登记失败，请重试');
     }
     setProcessing(null);
   };
@@ -56,7 +61,16 @@ export default function AdminCompensation() {
         <p className="text-sm text-slate-500 mt-1">处理图书损坏、丢失及逾期罚款的赔偿流程</p>
       </div>
 
-      {msg && <div className="mb-6 p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-medium flex items-center gap-2"><CheckCircle2 size={18} /> {msg}</div>}
+      {msg && (
+        <div className={`mb-6 p-4 rounded-xl border flex items-center gap-3 text-sm font-medium ${
+          msg.type === 'success'
+            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+            : 'bg-red-50 border-red-200 text-red-800'
+        }`}>
+          {msg.type === 'success' ? <CheckCircle2 size={18} /> : <AlertTriangle size={18} />}
+          {msg.text}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
         <div className="bg-gradient-to-br from-red-500 to-rose-600 text-white rounded-2xl p-5 shadow-lg shadow-red-500/20">

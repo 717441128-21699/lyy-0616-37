@@ -31,6 +31,7 @@ export default function AdminBorrow() {
       const r = await api.borrow.create({ card_number: cardNum.trim(), isbn: isbn.trim() });
       showMsg('success', `借阅成功！《${r.book.title}》 - ${r.reader.name}`, r);
       setCardNum(''); setIsbn('');
+      loadRecords();
     } catch (e: any) { showMsg('error', e.message); }
   };
 
@@ -211,10 +212,9 @@ export default function AdminBorrow() {
                 <tr>
                   <th className="px-4 py-3 text-left font-medium">图书</th>
                   <th className="px-4 py-3 text-left font-medium">读者</th>
-                  <th className="px-4 py-3 text-left font-medium">借出日期</th>
-                  <th className="px-4 py-3 text-left font-medium">应还日期</th>
-                  <th className="px-4 py-3 text-left font-medium">归还日期</th>
+                  <th className="px-4 py-3 text-left font-medium">借出/应还/归还</th>
                   <th className="px-4 py-3 text-center font-medium">状态</th>
+                  <th className="px-4 py-3 text-right font-medium">逾期/赔偿</th>
                   <th className="px-4 py-3 text-right font-medium">操作</th>
                 </tr>
               </thead>
@@ -222,6 +222,8 @@ export default function AdminBorrow() {
                 {records.map(r => {
                   const cfg = statusConfig[r.status];
                   const Icon = cfg.icon;
+                  const hasCompensation = r.compensation_paid || (r.compensation_amount && r.compensation_amount > 0);
+                  const hasFine = r.fine_amount && r.fine_amount > 0;
                   return (
                     <tr key={r.id} className="hover:bg-slate-50/50">
                       <td className="px-4 py-3">
@@ -239,13 +241,39 @@ export default function AdminBorrow() {
                         <div className="font-medium text-slate-700">{r.name}</div>
                         <div className="text-xs text-slate-400">{r.card_number}</div>
                       </td>
-                      <td className="px-4 py-3 text-slate-500 text-xs">{r.borrow_date}</td>
-                      <td className={`px-4 py-3 text-xs ${r.status === 'overdue' ? 'text-red-600 font-semibold' : r.status === 'due_soon' ? 'text-amber-600 font-medium' : 'text-slate-500'}`}>{r.due_date}</td>
-                      <td className="px-4 py-3 text-slate-500 text-xs">{r.return_date || '—'}</td>
+                      <td className="px-4 py-3 text-xs text-slate-500 leading-relaxed">
+                        <div>借：{r.borrow_date}</div>
+                        <div className={r.status === 'overdue' ? 'text-red-600 font-semibold' : r.status === 'due_soon' ? 'text-amber-600 font-medium' : ''}>
+                          应还：{r.due_date}
+                        </div>
+                        <div className="text-emerald-600">{r.return_date ? `归：${r.return_date}` : ''}</div>
+                      </td>
                       <td className="px-4 py-3 text-center">
                         <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium border ${cfg.color}`}>
                           <Icon size={11} /> {cfg.label}
                         </span>
+                      </td>
+                      <td className="px-4 py-3 text-right text-xs space-y-1">
+                        {hasFine && (
+                          <div className="text-amber-600 font-semibold">
+                            逾期罚款 ¥{parseFloat(r.fine_amount).toFixed(2)}
+                            {r.overdue_days ? ` (${r.overdue_days}天)` : ''}
+                          </div>
+                        )}
+                        {hasCompensation && (
+                          <div className="text-rose-600 font-semibold">
+                            {r.damage_note ? '🔧 损坏' : '📕 丢失'}赔偿
+                            ¥{parseFloat(r.compensation_amount || 0).toFixed(2)}
+                            {r.compensation_paid ? ' ✓' : ''}
+                          </div>
+                        )}
+                        {(r.damage_note || r.loss_note) && (
+                          <div className="text-slate-400" title={r.damage_note || r.loss_note}>
+                            说明：{(r.damage_note || r.loss_note || '').slice(0, 15)}
+                            {(r.damage_note || r.loss_note || '').length > 15 ? '…' : ''}
+                          </div>
+                        )}
+                        {!hasFine && !hasCompensation && <span className="text-slate-300">—</span>}
                       </td>
                       <td className="px-4 py-3 text-right">
                         {r.status !== 'returned' && <button onClick={() => openReturn(r)} className="text-emerald-600 hover:underline text-xs font-medium">归还</button>}
